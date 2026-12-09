@@ -969,7 +969,7 @@ function BracketModal({ category, teams, groups, variant, override, onSlot, onRo
               {[...matches].sort(byRoundRank).map((m) => (
                 <div className="brk-edit-row" key={m.id}>
                   {m.added && !archived
-                    ? <select className="brk-erd-sel" value={m.round} onChange={(e) => onRound(m.id, e.target.value)}>
+                    ? <select className="brk-erd-sel" value={m.baseRound || m.round} onChange={(e) => onRound(m.id, e.target.value)}>
                         {ROUND_OPTIONS.map((r) => <option key={r} value={r}>{tRound(lang, r)}</option>)}
                       </select>
                     : <span className="brk-erd">{tRound(lang, m.round)}</span>}

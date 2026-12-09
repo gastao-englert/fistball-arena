@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROUND_OPTIONS, formatMatches, roundRank, byRoundRank, buildFormat } from "./format.js";
+import { ROUND_OPTIONS, formatMatches, roundRank, byRoundRank, buildFormat, slotOptions } from "./format.js";
 import { phaseOf, allocate } from "./scheduler.js";
 import { tRound } from "../i18n.js";
 
@@ -55,4 +55,31 @@ test("the schedule follows the round order, added rounds included", () => {
   // A game is never scheduled before a game it depends on.
   const at = new Map(placed.map((p) => [p.fixture.id, p.global]));
   for (const p of placed) for (const d of p.fixture.deps || []) if (at.has(d)) assert.ok(at.get(d) < p.global, `${p.fixture.id} after ${d}`);
+});
+
+test("repeated added rounds are numbered and feed later rounds", () => {
+  const ov = { added: [
+    { id: "x1", round: "Intermediate Round", a: { type: "seed", rank: 5 }, b: { type: "seed", rank: 8 } },
+    { id: "x2", round: "Intermediate Round", a: { type: "seed", rank: 6 }, b: { type: "seed", rank: 7 } },
+    { id: "x3", round: "Round of 16", a: { type: "winner", dep: "ko:x1" }, b: { type: "loser", dep: "ko:x2" } },
+    { id: "x4", round: "Placement 5-6", a: { type: "seed", rank: 5 }, b: { type: "seed", rank: 6 } },
+  ] };
+  const ko = formatMatches(8, ov);
+  const byId = Object.fromEntries(ko.map((m) => [m.id, m]));
+  assert.equal(byId.x1.round, "Intermediate Round 1");
+  assert.equal(byId.x2.round, "Intermediate Round 2");
+  assert.equal(byId.x3.round, "Round of 16"); // only one → no number
+  assert.equal(byId.x1.baseRound, "Intermediate Round");
+  assert.equal(byId.x3.a.label, "Winner Intermediate Round 1");
+  assert.equal(byId.x3.b.label, "Loser Intermediate Round 2");
+
+  const r16 = slotOptions(8, "x3", ov).map((o) => o.label);
+  assert.ok(r16.includes("Winner · Intermediate Round 1"));
+  assert.ok(r16.includes("Loser · Intermediate Round 2"));
+  assert.ok(!r16.some((l) => l.includes("Round of 16")));
+  const qf = slotOptions(8, "qf1", ov).map((o) => o.label);
+  assert.ok(qf.includes("Winner · Round of 16"));
+  assert.ok(qf.includes("Winner · Intermediate Round 2"));
+  const ir = slotOptions(8, "x1", ov).map((o) => o.label);
+  assert.ok(!ir.some((l) => l.includes("Intermediate")));
 });

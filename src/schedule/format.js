@@ -149,8 +149,42 @@ function applyOverride(preset, override) {
       return mk(m.id, m.stage, m.idx, m.round, a, b, false);
     });
   const added = (ov.added || []).map((m, i) =>
-    mk(m.id, STAGE_OF(m.round || ""), 20 + i, m.round || "Placement", { src: m.a, label: labelOf(m.a) }, { src: m.b, label: labelOf(m.b) }, true));
+    ({ ...mk(m.id, STAGE_OF(m.round || ""), 20 + i, m.round || "Placement", { src: m.a, label: labelOf(m.a) }, { src: m.b, label: labelOf(m.b) }, true), baseRound: m.round || "Placement" }));
+  numberRepeats(added);
+  // Name winner/loser of an added match by its round ("Winner Intermediate Round 2").
+  const roundOf = new Map(added.map((m) => [`ko:${m.id}`, m.round]));
+  for (const m of [...base, ...added]) {
+    for (const side of ["a", "b"]) {
+      const s = m[side].src;
+      if (s && (s.type === "winner" || s.type === "loser") && roundOf.has(s.dep)) m[side] = { ...m[side], label: `${s.type === "winner" ? "Winner" : "Loser"} ${roundOf.get(s.dep)}` };
+    }
+  }
   return [...base, ...added];
+}
+// Several added matches of the same round get a number: "Intermediate Round 1",
+// "Intermediate Round 2"… (rounds already ending in a number are left alone).
+function numberRepeats(added) {
+  const count = {};
+  for (const m of added) count[m.round] = (count[m.round] || 0) + 1;
+  const seen = {};
+  for (const m of added) {
+    if (count[m.round] < 2 || /\d\s*$/.test(m.round)) continue;
+    seen[m.baseRound] = (seen[m.baseRound] || 0) + 1;
+    m.round = `${m.baseRound} ${seen[m.baseRound]}`;
+  }
+}
+// Winner/loser of added matches from an earlier round (e.g. the Intermediate
+// Round feeding the Round of 16), offered in later rounds' slots.
+function addedOutcomeOpts(ko, matchId) {
+  const cur = ko.find((m) => m.id === matchId);
+  const rank = cur ? roundRank(cur.round) : Infinity;
+  return ko
+    .filter((m) => m.added && m.id !== matchId && roundRank(m.round) < rank)
+    .sort(byRoundRank)
+    .flatMap((m) => [
+      { value: `winner:ko:${m.id}`, label: `Winner · ${m.round}` },
+      { value: `loser:ko:${m.id}`, label: `Loser · ${m.round}` },
+    ]);
 }
 
 // Options for a slot: every seed, plus winner/loser of any preset match that
@@ -161,6 +195,7 @@ export function slotOptions(teamCount, matchId, override) {
   const idx = base.findIndex((m) => m.id === matchId); // -1 for an added match
   const opts = [];
   for (let r = 1; r <= teamCount; r++) opts.push({ value: `seed:${r}`, label: `${seed(r)} place` });
+  opts.push(...addedOutcomeOpts(koFor(teamCount, override), matchId));
   base.forEach((m, i) => {
     if (ov.removed.includes(m.id)) return;
     if (idx === -1 || i < idx) {
@@ -377,6 +412,7 @@ export function groupSlotOptions(groups, ko, matchId) {
   const opts = [];
   for (const g of groups) for (let r = 1; r <= g.teams.length; r++) opts.push({ value: `gseed:${g.label}:${r}`, label: `${seed(r)} Group ${g.label}` });
   if (ko.some((m) => m.id === "qf1") && ko.some((m) => m.id === "qf4")) for (let r = 1; r <= 4; r++) opts.push({ value: `rloser:${r}`, label: rankedLoserLabel(r) });
+  opts.push(...addedOutcomeOpts(ko, matchId));
   const idx = ko.findIndex((m) => m.id === matchId);
   ko.forEach((m, i) => {
     if (m.added || (idx !== -1 && i >= idx && !ko[idx].added)) return;
